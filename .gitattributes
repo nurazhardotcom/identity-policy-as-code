@@ -1,1 +1,3 @@
-*.rego linguist-detectable=false
+lisp/** linguist-language=Common-Lisp
+*.lisp linguist-language=Common-Lisp
+*.asd linguist-language=Common-Lisp
