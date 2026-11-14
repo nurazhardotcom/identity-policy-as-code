@@ -1,0 +1,16 @@
+bin/
+*.fasl
+*.dx64fsl
+*.lx64fsl
+*.lx32fsl
+*.sparcf
+*.log
+*~
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+.ci-smoke/

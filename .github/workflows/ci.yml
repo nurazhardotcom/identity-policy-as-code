@@ -1,0 +1,56 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  sbcl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install SBCL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sbcl libzstd-dev
+      - name: Ensure SBCL with core compression
+        run: |
+          if sbcl --non-interactive --eval '(unless (member :sb-core-compression *features*) (uiop:quit 1))'; then
+            echo "system SBCL supports core compression"
+            exit 0
+          fi
+          sudo apt-get install -y build-essential zlib1g-dev
+          curl -sL -o sbcl.tar.gz https://github.com/sbcl/sbcl/archive/refs/tags/sbcl-2.6.6.tar.gz
+          tar xzf sbcl.tar.gz
+          cd sbcl-sbcl-2.6.6
+          sh make.sh --xc-host='sbcl --no-userinit --disable-debugger' --with-sb-core-compression --prefix="$HOME/.local/sbcl"
+          sh install.sh
+          echo "$HOME/.local/sbcl/bin" >> "$GITHUB_PATH"
+      - name: Assert zero external Lisp dependencies
+        run: make deps
+      - name: Run test suite (forced compile, warnings as errors)
+        run: make test
+      - name: Build standalone binary
+        run: make build
+      - name: Binary smoke test (exit codes 0/1/2)
+        run: ./scripts/verify.sh
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check for legacy runtime files and references
+        run: |
+          set -euo pipefail
+          bad=$(find . -path ./.git -prune -o -type f \( -name '*.clj' -o -name '*.cljc' -o -name '*.cljs' -o -name '*.bb' -o -name 'bb.edn' -o -name 'deps.edn' -o -name 'package.json' -o -name 'package-lock.json' -o -name '*.mjs' -o -name 'AI_DISCLOSURE.md' \) -print)
+          [ -z "$bad" ] || { printf 'legacy files:\n%s\n' "$bad" >&2; exit 1; }
+          bad=$(rg -i "clojure|babashka|bb\.edn|deps\.edn|package\.json|node_modules|opa|wasm|AI_DISCLOSURE" . --glob '!.git' --glob '!policy/*.rego' || true)
+          [ -z "$bad" ] || { printf 'legacy references:\n%s\n' "$bad" >&2; exit 1; }
+      - name: Check repository layout
+        run: |
+          set -euo pipefail
+          for path in lisp/identity-policy-as-code.asd lisp/build.lisp lisp/src lisp/test scripts/test.sh scripts/verify.sh VERSION ARCHITECTURE.md; do
+            [ -e "$path" ] || { echo "missing $path" >&2; exit 1; }
+          done
+          [ "$(cat VERSION)" = "$(grep -o '\"0\.[0-9.]*\"' lisp/identity-policy-as-code.asd | head -1 | tr -d '\"')" ] || { echo "VERSION and .asd :version disagree" >&2; exit 1; }
+          [ -z "$(git ls-files bin/)" ] || { echo "bin/ is tracked" >&2; exit 1; }
